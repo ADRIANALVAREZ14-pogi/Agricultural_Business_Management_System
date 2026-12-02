@@ -6,7 +6,7 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../services/api.js';
 import { useAuth } from '../context/AuthContext.jsx';
-import { DEPARTMENTS, Hills } from './LoginArt.jsx';
+import { Hills } from './LoginArt.jsx';
 import '../styles/login.css';
 
 // Icon ng mata (nakikita ang password)
@@ -62,19 +62,10 @@ export default function Login() {
         </div>
 
         <div className="hero-text">
-          <h1>One system for the whole farm.</h1>
+          <h1>Agricultural Business Management System</h1>
           <p>Sales, inventory, expenses, and livestock for Gulayan, Prutasan, and Babuyan.</p>
         </div>
 
-        <div className="dept-cards">
-          {DEPARTMENTS.map(({ key, name, text, Art }, i) => (
-            <div className={`dept-card dept-${key}`} key={key} style={{ animationDelay: `${0.15 * i}s` }}>
-              <div className="dept-art" style={{ animationDelay: `${i * 0.6}s` }}><Art /></div>
-              <h3>{name}</h3>
-              <p>{text}</p>
-            </div>
-          ))}
-        </div>
 
         <Hills />
       </section>
