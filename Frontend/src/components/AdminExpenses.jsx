@@ -1,8 +1,12 @@
+// Department Expenses Management
+
 import { useEffect, useState } from 'react';
 import { useOutletContext } from 'react-router-dom';
+
 import GulayanExpenses from './GulayanExpenses.jsx';
 import PrutasanExpenses from './PrutasanExpenses.jsx';
 import BabuyanExpenses from './BabuyanExpenses.jsx';
+
 import DeptTabs from './DeptTabs.jsx';
 import PageHeader from './PageHeader.jsx';
 
@@ -11,10 +15,12 @@ export default function AdminExpenses() {
 
   const { setTheme } = useOutletContext();
 
+  // Change department theme
   useEffect(() => {
     setTheme(dept);
   }, [dept]);
 
+  // Select department component
   const Expenses = {
     gulayan: GulayanExpenses,
     prutasan: PrutasanExpenses,
@@ -25,11 +31,7 @@ export default function AdminExpenses() {
     <>
       <PageHeader
         title="Expenses"
-        subtitle={
-          dept === 'babuyan'
-            ? 'View only.'
-            : 'Manage and monitor business expenses.'
-        }
+        subtitle="Manage and monitor business expenses."
       />
 
       <DeptTabs
