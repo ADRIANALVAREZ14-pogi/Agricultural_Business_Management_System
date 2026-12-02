@@ -1,51 +1,269 @@
-// WBS 2.2.1 — Gulayan Expenses ONLY
-// Assigned Member: Miguel Justin Javier
-// WBS 2.2.1–2.2.3 — Department Expenses UI
-// Assigned Member(s): Miguel Justin Javier
-// Expenses.jsx - VIEW ONLY. Awtomatikong nagkakaroon ng record dito kapag may na-add na stock sa Inventory
-// (tingnan ang addStock sa backend/controllers/inventoryController.js). Walang add form at walang date filter.
+// WBS 2.2.1 — Gulayan Expenses
+
 import { useEffect, useState } from 'react';
-import { useParams } from 'react-router-dom';
 import { api, peso, fmtDate } from '../services/api.js';
 import PageHeader from './PageHeader.jsx';
 import DataTable from './DataTable.jsx';
 import '../styles/forms.css';
 
-export default function GulayanExpenses({ dept: forced, embedded = false }) {
-  const params = useParams();
+export default function GulayanExpenses({ embedded = false }) {
   const dept = 'gulayan';
-  const [data, setData] = useState({ categories: [], rows: [], totals: {}, grandTotal: 0 });
+
+  const today = () =>
+    new Date(
+      Date.now() - new Date().getTimezoneOffset() * 60000
+    ).toISOString().slice(0, 10);
+
+  const blank = {
+    category: 'logistics',
+    amount: '',
+    note: '',
+    spent_at: today()
+  };
+
+  const [data, setData] = useState({
+    categories: [],
+    rows: [],
+    totals: {},
+    grandTotal: 0
+  });
+
+  const [form, setForm] = useState(blank);
   const [category, setCategory] = useState('');
   const [msg, setMsg] = useState('');
+  const [saving, setSaving] = useState(false);
 
-  useEffect(() => { setCategory(''); }, [dept]);
+  // Load expenses and automatic totals
+  const load = async () => {
+    try {
+      const result = await api.get(`/expenses/${dept}`);
+      setData(result);
+    } catch (e) {
+      setMsg(e.message);
+    }
+  };
+
   useEffect(() => {
-    api.get(`/expenses/${dept}?category=${encodeURIComponent(category)}`).then(setData).catch((e) => setMsg(e.message));
-  }, [dept, category]);
+    load();
+  }, []);
+
+  // Add manual expense
+  const addExpense = async e => {
+    e.preventDefault();
+
+    if (saving) return;
+
+    const amount = Number(form.amount);
+
+    if (
+      !Number.isSafeInteger(amount) ||
+      amount <= 0 ||
+      !form.note.trim()
+    ) {
+      setMsg('Enter a valid whole-number amount and description.');
+      return;
+    }
+
+    setSaving(true);
+
+    try {
+      const result = await api.post('/expenses', {
+        department: dept,
+        category: form.category,
+        amount,
+        note: form.note.trim(),
+        spent_at: form.spent_at
+      });
+
+      setMsg(result.message);
+      setForm(blank);
+      await load();
+
+    } catch (e) {
+      setMsg(e.message);
+    } finally {
+      setSaving(false);
+    }
+  };
 
   const columns = [
-    { key: 'spent_at', label: 'Date', render: (r) => fmtDate(r.spent_at) },
-    { key: 'category', label: 'Category', render: (r) => <span className="badge badge-ok">{r.category}</span> },
-    ...(dept === 'babuyan' ? [{ key: 'batch_id', label: 'Batch', render: (r) => (r.batch_id ? `#${r.batch_id}` : '-') }] : []),
-    { key: 'note', label: 'Note' },
-    { key: 'amount', label: 'Amount', render: (r) => peso(r.amount) },
+    {
+      key: 'spent_at',
+      label: 'Date',
+      render: r => fmtDate(r.spent_at)
+    },
+    {
+      key: 'category',
+      label: 'Category',
+      render: r => (
+        <span className="badge badge-ok">
+          {r.category}
+        </span>
+      )
+    },
+    {
+      key: 'note',
+      label: 'Note'
+    },
+    {
+      key: 'amount',
+      label: 'Amount',
+      render: r => peso(r.amount)
+    }
   ];
+
+  const filteredRows = category
+    ? data.rows.filter(r => r.category === category)
+    : data.rows;
 
   return (
     <>
-      {!embedded && <PageHeader title={`${dept} expenses`} subtitle={`View only. Total shown: ${peso(data.grandTotal)}`} />}
-      {embedded && <p className="view-note">View only. Stock purchase expenses are calculated automatically from quantity × purchase cost when inventory is received. Total shown: <strong>{peso(data.grandTotal)}</strong></p>}
-      {msg && <div className="toast" onAnimationEnd={() => setMsg('')}>{msg}</div>}
+      {!embedded && (
+        <PageHeader
+          title="Gulayan Expenses"
+          subtitle="Manage vegetable business expenses."
+        />
+      )}
 
+      {msg && (
+        <div
+          className="toast"
+          onAnimationEnd={() => setMsg('')}
+        >
+          {msg}
+        </div>
+      )}
+
+      <p className="view-note">
+        Sourcing expenses are automatically recorded
+        when adding stock.
+      </p>
+
+      {/* Total Expenses */}
+      <div className="card" style={{ marginBottom: 20 }}>
+        <p>Total Expenses</p>
+
+        <h2 style={{ fontSize: 30 }}>
+          {peso(data.grandTotal)}
+        </h2>
+      </div>
+
+      {/* Category totals */}
       <div className="chips">
-        {data.categories.map((c) => (
-          <button key={c} className={`chip ${category === c ? 'active' : ''}`} onClick={() => setCategory(category === c ? '' : c)}>
-            <span>{c}</span><strong>{peso(data.totals[c] || 0)}</strong>
+        {data.categories.map(c => (
+          <button
+            key={c}
+            className={`chip ${category === c ? 'active' : ''}`}
+            onClick={() =>
+              setCategory(category === c ? '' : c)
+            }
+          >
+            <span>{c}</span>
+
+            <strong>
+              {peso(data.totals[c] || 0)}
+            </strong>
           </button>
         ))}
       </div>
 
-      <div className="card"><DataTable columns={columns} rows={data.rows} empty="No expenses yet." /></div>
+      {/* Add Expense */}
+      <form
+        className="card"
+        onSubmit={addExpense}
+        style={{ marginBottom: 20 }}
+      >
+        <h3>Add Expense</h3>
+
+        <label className="field-label">
+          Category
+
+          <select
+            required
+            value={form.category}
+            onChange={e =>
+              setForm({
+                ...form,
+                category: e.target.value
+              })
+            }
+          >
+            <option value="logistics">Logistics</option>
+            <option value="labor">Labor</option>
+            <option value="utilities">Utilities</option>
+          </select>
+        </label>
+
+        <label className="field-label">
+          Amount
+
+          <input
+            required
+            type="number"
+            min="1"
+            step="1"
+            placeholder="Enter amount"
+            value={form.amount}
+            onChange={e =>
+              setForm({
+                ...form,
+                amount: e.target.value
+              })
+            }
+          />
+        </label>
+
+        <label className="field-label">
+          Description
+
+          <input
+            required
+            maxLength={255}
+            placeholder="Example: Delivery fee"
+            value={form.note}
+            onChange={e =>
+              setForm({
+                ...form,
+                note: e.target.value
+              })
+            }
+          />
+        </label>
+
+        <label className="field-label">
+          Date
+
+          <input
+            required
+            type="date"
+            value={form.spent_at}
+            onChange={e =>
+              setForm({
+                ...form,
+                spent_at: e.target.value
+              })
+            }
+          />
+        </label>
+
+        <button
+          className="btn-primary"
+          disabled={saving}
+        >
+          {saving ? 'Saving...' : 'Add Expense'}
+        </button>
+      </form>
+
+      {/* Expenses Table */}
+      <div className="card">
+        <h3>Expense Records</h3>
+
+        <DataTable
+          columns={columns}
+          rows={filteredRows}
+          empty="No expenses found."
+        />
+      </div>
     </>
   );
 }

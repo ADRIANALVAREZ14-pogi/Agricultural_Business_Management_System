@@ -1,15 +1,36 @@
 // WBS 1.1–4.4 — Shared API Route Integration
-// Assigned Member(s): John Adrian Alvarez, Jhewell Latag
-// NOTE: Shared modules are labeled with all applicable WBS responsibilities.
-// routes/index.js - lahat ng API routes + kung sino ang pwede
+// Assigned Members: John Adrian Alvarez, Jhewell Latag
+
 const router = require('express').Router();
-const { authRequired, adminOnly, deptAccess } = require('../utils/auth');
+
+// Authentication and authorization
+const {
+  authRequired,
+  adminOnly,
+  deptAccess
+} = require('../utils/auth');
+
+// Controllers
 const auth = require('../controllers/authController');
 const inv = require('../controllers/inventoryController');
 const sales = require('../controllers/salesController');
-const gulayanSales = require('../controllers/gulayanSalesController');
-const prutasanSales = require('../controllers/prutasanSalesController');
-const babuyanSales = require('../controllers/babuyanSalesController');
+
+const gulayanSales = require(
+  '../controllers/gulayanSalesController'
+);
+
+const prutasanSales = require(
+  '../controllers/prutasanSalesController'
+);
+
+const babuyanSales = require(
+  '../controllers/babuyanSalesController'
+);
+
+const posCheckout = require(
+  '../controllers/posCheckoutController'
+);
+
 const exp = require('../controllers/expenseController');
 const live = require('../controllers/livestockController');
 const audit = require('../controllers/auditController');
@@ -17,87 +38,502 @@ const usage = require('../controllers/usageController');
 const health = require('../controllers/healthController');
 const report = require('../controllers/reportController');
 const overview = require('../controllers/overviewController');
+
 const model = require('../models/indexRouteModel');
 
-// wrapper para ma-catch ang errors ng async functions
-const wrap = (fn) => (req, res, next) => fn(req, res, next).catch(next);
-// Babuyan staff at Admin lang
-// WBS 1.3, 2.3, 3.1: only Admin may create, update, or archive inventory.
-const inventoryWriter = (req, res, next) =>
-  req.user.role === 'admin' ? next() : res.status(403).json({ message: 'Admin only.' });
-const inventoryEditor = async (req, res, next) => {
-  if (req.user.role !== 'admin') return res.status(403).json({ message: 'Admin only.' });
-  const [[item]] = await model.getInventoryDepartment([req.params.id]);
-  if (!item) return res.status(404).json({ message: 'Item not found.' });
+// Catch asynchronous errors
+const wrap = fn => (req, res, next) =>
+  fn(req, res, next).catch(next);
+
+// Admin inventory access
+const inventoryWriter = (req, res, next) => {
+  if (req.user.role !== 'admin') {
+    return res.status(403).json({
+      message: 'Admin only.'
+    });
+  }
+
   next();
 };
-const babuyanAccess = (req, res, next) =>
-  ['admin', 'babuyan'].includes(req.user.role) ? next() : res.status(403).json({ message: 'Babuyan only.' });
 
-router.post('/auth/login', wrap(auth.login));
-router.get('/auth/session', authRequired, (req,res) => res.json({user:req.user}));
+// Inventory editing permission
+const inventoryEditor = async (req, res, next) => {
+  if (req.user.role !== 'admin') {
+    return res.status(403).json({
+      message: 'Admin only.'
+    });
+  }
 
-// Users (Admin)
-router.get('/users', authRequired, adminOnly, wrap(auth.listUsers));
-router.post('/users', authRequired, adminOnly, wrap(auth.createUser));
-router.put('/users/:id', authRequired, adminOnly, wrap(auth.updateUser));
+  const [[item]] =
+    await model.getInventoryDepartment([
+      req.params.id
+    ]);
 
-// Inventory: staff nakikita lang ang sarili nilang dept, Admin lang mag-edit
-router.get('/inventory/:dept', authRequired, deptAccess, wrap(inv.list));
-router.get('/inventory/:dept/movements', authRequired, deptAccess, wrap(inv.movements));
-router.post('/inventory', authRequired, inventoryWriter, wrap(inv.addStock));
-router.post('/inventory/spoilage', authRequired, adminOnly, wrap(inv.addSpoilage));
-router.put('/inventory/:id', authRequired, wrap(inventoryEditor), wrap(inv.update));
-router.delete('/inventory/:id', authRequired, wrap(inventoryEditor), wrap(inv.remove));
+  if (!item) {
+    return res.status(404).json({
+      message: 'Item not found.'
+    });
+  }
 
-// Monthly audit (Admin)
-router.get('/audit/:dept', authRequired, adminOnly, wrap(audit.log));
-router.get('/audit/:dept/schedule', authRequired, adminOnly, wrap(audit.getSchedule));
-router.put('/audit/:dept/schedule', authRequired, adminOnly, wrap(audit.setSchedule));
-router.post('/audit', authRequired, adminOnly, wrap(audit.submit));
-router.post('/audit/:id/approve', authRequired, adminOnly, wrap(audit.approve));
-router.post('/audit/:id/reject', authRequired, adminOnly, wrap(audit.reject));
+  next();
+};
 
-// Babuyan usage (staff + Admin)
-router.get('/usage', authRequired, babuyanAccess, wrap(usage.list));
-router.post('/usage', authRequired, (req,res,next) => req.user.role === 'babuyan' ? next() : res.status(403).json({message:'Babuyan staff only.'}), wrap(usage.create));
-router.put('/usage/:id', authRequired, (req,res,next) => req.user.role === 'babuyan' ? next() : res.status(403).json({message:'Babuyan staff only.'}), wrap(usage.update));
+// Babuyan access permission
+const babuyanAccess = (req, res, next) => {
+  if (
+    !['admin', 'babuyan'].includes(req.user.role)
+  ) {
+    return res.status(403).json({
+      message: 'Babuyan only.'
+    });
+  }
 
-// Sales
-// WBS 1.1.1 / 1.1.2 / 1.1.4 — Department sales listing
-router.get('/sales/:dept', authRequired, deptAccess, wrap((req, res) => ({ gulayan: gulayanSales, prutasan: prutasanSales, babuyan: babuyanSales }[req.params.dept] || sales).list(req, res)));
-// WBS 1.1.1 / 1.1.2 / 1.1.4 — Department sales recording
-router.post('/pos-checkout', authRequired, deptAccess, wrap(require('../controllers/posCheckoutController').create));
-router.post('/sales', authRequired, deptAccess, wrap((req, res) => ({ gulayan: gulayanSales, prutasan: prutasanSales, babuyan: babuyanSales }[req.body.department] || sales).create(req, res)));
+  next();
+};
 
-// Expenses (Admin)
-router.get('/expenses/:dept', authRequired, adminOnly, wrap(exp.list));
-router.post('/expenses', authRequired, adminOnly, wrap(exp.create));
+// Babuyan staff permission
+const babuyanStaffOnly = (req, res, next) => {
+  if (req.user.role !== 'babuyan') {
+    return res.status(403).json({
+      message: 'Babuyan staff only.'
+    });
+  }
 
-// Livestock (Admin)
-router.get('/batches', authRequired, babuyanAccess, wrap(live.list)); // staff kailangan para sa usage form
-router.post('/batches', authRequired, adminOnly, wrap(live.create));
-router.put('/batches/:id', authRequired, adminOnly, wrap(live.update));
-router.get('/batches/:id/profit', authRequired, adminOnly, wrap(live.profit));
-router.get('/batches/:id/health', authRequired, adminOnly, wrap(health.list));
-router.post('/batches/:id/health', authRequired, adminOnly, wrap(health.add));
-router.put('/batches/:id/health/:logId', authRequired, adminOnly, wrap(health.update));
-router.delete('/batches/:id/health/:logId', authRequired, adminOnly, wrap(health.remove));
+  next();
+};
 
-// Reports at analytics (Admin)
-router.get('/reports/monthly/:dept', authRequired, adminOnly, wrap(report.monthly));
-router.get('/reports/batch/:id', authRequired, adminOnly, wrap(report.batch));
-router.get('/reports/sales/:dept', authRequired, adminOnly, wrap(report.sales));
-router.get('/reports/expenses/:dept', authRequired, adminOnly, wrap(report.expenses));
-router.post('/reports/export', authRequired, adminOnly, wrap(report.exportFile));
-router.get('/analytics/overview', authRequired, adminOnly, wrap(overview.overview)); // dapat nasa itaas ng :dept
-router.get('/analytics/:dept', authRequired, adminOnly, wrap(report.analytics));
 
-// Activity log (Admin) - may filters by user, department, date
-router.get('/activity', authRequired, adminOnly, wrap(async (req, res) => {
-  const { user = '', dept = '', date = '' } = req.query;
-  const [rows] = await model.listFilteredActivityLogs([`%${user}%`, `%${dept}%`, date, date]);
-  res.json(rows);
-}));
+// ========================================
+// AUTHENTICATION
+// ========================================
 
+// Login
+router.post(
+  '/auth/login',
+  wrap(auth.login)
+);
+
+// Check user session
+router.get(
+  '/auth/session',
+  authRequired,
+  (req, res) => {
+    res.json({
+      user: req.user
+    });
+  }
+);
+
+
+// ========================================
+// USER ACCESS
+// ========================================
+
+// Display users
+router.get(
+  '/users',
+  authRequired,
+  adminOnly,
+  wrap(auth.listUsers)
+);
+
+// Create user
+router.post(
+  '/users',
+  authRequired,
+  adminOnly,
+  wrap(auth.createUser)
+);
+
+// Update user
+router.put(
+  '/users/:id',
+  authRequired,
+  adminOnly,
+  wrap(auth.updateUser)
+);
+
+
+// ========================================
+// INVENTORY
+// ========================================
+
+// Display department inventory
+router.get(
+  '/inventory/:dept',
+  authRequired,
+  deptAccess,
+  wrap(inv.list)
+);
+
+// Daily Stock Movement and End-of-Day Stock
+router.get(
+  '/inventory/:dept/movements',
+  authRequired,
+  deptAccess,
+  wrap(inv.movements)
+);
+
+// Add Stock and Automatic Sourcing Expense
+router.post(
+  '/inventory',
+  authRequired,
+  inventoryWriter,
+  wrap(inv.addStock)
+);
+
+// Record Spoilage
+router.post(
+  '/inventory/spoilage',
+  authRequired,
+  adminOnly,
+  wrap(inv.addSpoilage)
+);
+
+// Update Inventory
+router.put(
+  '/inventory/:id',
+  authRequired,
+  wrap(inventoryEditor),
+  wrap(inv.update)
+);
+
+// Archive Inventory Item
+router.delete(
+  '/inventory/:id',
+  authRequired,
+  wrap(inventoryEditor),
+  wrap(inv.remove)
+);
+
+
+// ========================================
+// MONTHLY AUDIT
+// ========================================
+
+// Display audit records
+router.get(
+  '/audit/:dept',
+  authRequired,
+  adminOnly,
+  wrap(audit.log)
+);
+
+// Display audit schedule
+router.get(
+  '/audit/:dept/schedule',
+  authRequired,
+  adminOnly,
+  wrap(audit.getSchedule)
+);
+
+// Update audit schedule
+router.put(
+  '/audit/:dept/schedule',
+  authRequired,
+  adminOnly,
+  wrap(audit.setSchedule)
+);
+
+// Submit monthly audit
+router.post(
+  '/audit',
+  authRequired,
+  adminOnly,
+  wrap(audit.submit)
+);
+
+// Approve monthly audit
+router.post(
+  '/audit/:id/approve',
+  authRequired,
+  adminOnly,
+  wrap(audit.approve)
+);
+
+// Reject monthly audit
+router.post(
+  '/audit/:id/reject',
+  authRequired,
+  adminOnly,
+  wrap(audit.reject)
+);
+
+
+// ========================================
+// BABUYAN USAGE
+// ========================================
+
+// Display usage records
+router.get(
+  '/usage',
+  authRequired,
+  babuyanAccess,
+  wrap(usage.list)
+);
+
+// Record usage
+router.post(
+  '/usage',
+  authRequired,
+  babuyanStaffOnly,
+  wrap(usage.create)
+);
+
+// Update usage
+router.put(
+  '/usage/:id',
+  authRequired,
+  babuyanStaffOnly,
+  wrap(usage.update)
+);
+
+
+// ========================================
+// SALES RECORDING
+// ========================================
+
+// WBS 1.1.1 / 1.1.2 / 1.1.4
+// Display department sales
+router.get(
+  '/sales/:dept',
+  authRequired,
+  deptAccess,
+  wrap((req, res) => {
+
+    const controller = {
+      gulayan: gulayanSales,
+      prutasan: prutasanSales,
+      babuyan: babuyanSales
+    }[req.params.dept] || sales;
+
+    return controller.list(req, res);
+
+  })
+);
+
+// POS Checkout
+// Automatic inventory deduction
+router.post(
+  '/pos-checkout',
+  authRequired,
+  deptAccess,
+  wrap(posCheckout.create)
+);
+
+// Record department sales
+router.post(
+  '/sales',
+  authRequired,
+  deptAccess,
+  wrap((req, res) => {
+
+    const controller = {
+      gulayan: gulayanSales,
+      prutasan: prutasanSales,
+      babuyan: babuyanSales
+    }[req.body.department] || sales;
+
+    return controller.create(req, res);
+
+  })
+);
+
+
+// ========================================
+// EXPENSES
+// ========================================
+
+// Display department expenses
+// Automatic category totals and total expenses
+router.get(
+  '/expenses/:dept',
+  authRequired,
+  adminOnly,
+  wrap(exp.list)
+);
+
+// Add manual expenses
+// Logistics, Labor, Utilities and Storage
+// Sourcing is recorded automatically by Add Stock
+router.post(
+  '/expenses',
+  authRequired,
+  adminOnly,
+  wrap(exp.create)
+);
+
+
+// ========================================
+// LIVESTOCK MANAGEMENT
+// ========================================
+
+// Display livestock batches
+router.get(
+  '/batches',
+  authRequired,
+  babuyanAccess,
+  wrap(live.list)
+);
+
+// Create livestock batch
+router.post(
+  '/batches',
+  authRequired,
+  adminOnly,
+  wrap(live.create)
+);
+
+// Update livestock batch
+router.put(
+  '/batches/:id',
+  authRequired,
+  adminOnly,
+  wrap(live.update)
+);
+
+// Calculate batch profit
+router.get(
+  '/batches/:id/profit',
+  authRequired,
+  adminOnly,
+  wrap(live.profit)
+);
+
+
+// ========================================
+// LIVESTOCK HEALTH MONITORING
+// ========================================
+
+// Display health records
+router.get(
+  '/batches/:id/health',
+  authRequired,
+  adminOnly,
+  wrap(health.list)
+);
+
+// Add health record
+router.post(
+  '/batches/:id/health',
+  authRequired,
+  adminOnly,
+  wrap(health.add)
+);
+
+// Update health record
+router.put(
+  '/batches/:id/health/:logId',
+  authRequired,
+  adminOnly,
+  wrap(health.update)
+);
+
+// Delete health record
+router.delete(
+  '/batches/:id/health/:logId',
+  authRequired,
+  adminOnly,
+  wrap(health.remove)
+);
+
+
+// ========================================
+// REPORTS
+// ========================================
+
+// Monthly department report
+router.get(
+  '/reports/monthly/:dept',
+  authRequired,
+  adminOnly,
+  wrap(report.monthly)
+);
+
+// Livestock batch report
+router.get(
+  '/reports/batch/:id',
+  authRequired,
+  adminOnly,
+  wrap(report.batch)
+);
+
+// Sales report
+router.get(
+  '/reports/sales/:dept',
+  authRequired,
+  adminOnly,
+  wrap(report.sales)
+);
+
+// Expenses report
+router.get(
+  '/reports/expenses/:dept',
+  authRequired,
+  adminOnly,
+  wrap(report.expenses)
+);
+
+// Export report
+router.post(
+  '/reports/export',
+  authRequired,
+  adminOnly,
+  wrap(report.exportFile)
+);
+
+
+// ========================================
+// ANALYTICS
+// ========================================
+
+// Overall business analytics
+router.get(
+  '/analytics/overview',
+  authRequired,
+  adminOnly,
+  wrap(overview.overview)
+);
+
+// Department analytics
+router.get(
+  '/analytics/:dept',
+  authRequired,
+  adminOnly,
+  wrap(report.analytics)
+);
+
+
+// ========================================
+// ACTIVITY LOG
+// ========================================
+
+// Display filtered activity records
+router.get(
+  '/activity',
+  authRequired,
+  adminOnly,
+  wrap(async (req, res) => {
+
+    const {
+      user = '',
+      dept = '',
+      date = ''
+    } = req.query;
+
+    const [rows] =
+      await model.listFilteredActivityLogs([
+        `%${user}%`,
+        `%${dept}%`,
+        date,
+        date
+      ]);
+
+    res.json(rows);
+
+  })
+);
+
+
+// Export all API routes
 module.exports = router;
