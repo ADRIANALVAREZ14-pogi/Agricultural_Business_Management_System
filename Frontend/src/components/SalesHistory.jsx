@@ -10,7 +10,9 @@ export default function SalesHistory({ dept }) {
     { key: 'sold_at', label: 'Date', render: (r) => new Date(r.sold_at).toLocaleString() },
     { key: 'product', label: 'Product' },
     { key: 'kilos', label: 'Kilos' },
-    { key: 'price_per_kilo', label: 'Price per kilo', render: (r) => peso(r.price_per_kilo) },
+    { key: 'selling_unit', label: 'Unit', render:r=>r.selling_unit||'kg' },
+    { key:'quantity_sold', label:'Sold qty', render:r=>r.quantity_sold??r.kilos },
+    { key: 'unit_price', label: 'Price per unit', render: (r) => peso(r.unit_price??r.price_per_kilo) },
     { key: 'payment_method', label: 'Payment' },
     { key: 'total', label: 'Total', render: (r) => <strong>{peso(r.total)}</strong> },
   ];

@@ -67,6 +67,7 @@ router.put('/usage/:id', authRequired, (req,res,next) => req.user.role === 'babu
 // WBS 1.1.1 / 1.1.2 / 1.1.4 — Department sales listing
 router.get('/sales/:dept', authRequired, deptAccess, wrap((req, res) => ({ gulayan: gulayanSales, prutasan: prutasanSales, babuyan: babuyanSales }[req.params.dept] || sales).list(req, res)));
 // WBS 1.1.1 / 1.1.2 / 1.1.4 — Department sales recording
+router.post('/pos-checkout', authRequired, deptAccess, wrap(require('../controllers/posCheckoutController').create));
 router.post('/sales', authRequired, deptAccess, wrap((req, res) => ({ gulayan: gulayanSales, prutasan: prutasanSales, babuyan: babuyanSales }[req.body.department] || sales).create(req, res)));
 
 // Expenses (Admin)

@@ -65,6 +65,8 @@ export default function Inventory({ dept: forced, embedded = false }) {
     ] : []),
     ...(!isBabuyan ? [{ key: 'sell_price', label: 'Selling price', render: (r) => editing?.id === r.id
       ? field('sell_price', { type: 'number', style: { margin: 0, width: 100 } }) : `${peso(r.sell_price)} / kg` }] : []),
+    ...(!isBabuyan ? [{ key: 'alternate_price', label: dept === 'gulayan' ? 'Price / tali' : 'Price / piece', render: r => editing?.id === r.id ? field('alternate_price',{type:'number',min:0,step:'0.01'}) : peso(r.alternate_price || 0) }, { key:'alternate_weight', label:'Weight / unit (kg)', render:r => editing?.id === r.id ? field('alternate_weight',{type:'number',min:0,step:'0.001'}) : (Number(r.alternate_weight) || 'Weigh at POS') }] : []),
+    ...(dept === 'gulayan' ? [{key:'piece_price',label:'Price / piece',render:r=>editing?.id===r.id?field('piece_price',{type:'number',min:0,step:'0.01'}):peso(r.piece_price||0)},{key:'piece_weight',label:'Piece weight (kg)',render:r=>editing?.id===r.id?field('piece_weight',{type:'number',min:0,step:'0.001'}):(Number(r.piece_weight)||'Weigh at POS')}] : []),
     { key: 'status', label: 'Status', render: (r) => (
       <>
         {r.is_low ? <span className="badge badge-warn">Low stock</span> : <span className="badge badge-ok">OK</span>}
@@ -105,9 +107,9 @@ export default function Inventory({ dept: forced, embedded = false }) {
                 <option value="vitamin">Vitamins (bottle)</option>
               </select>
             )}
-            <input type="number" placeholder={`Quantity (${unit})`} value={form.quantity} onChange={(e) => setForm({ ...form, quantity: e.target.value })} />
-            <input type="number" placeholder={isBabuyan ? 'Cost per unit' : 'Purchase cost per kilo'} value={form.cost_per_kg} onChange={(e) => setForm({ ...form, cost_per_kg: e.target.value })} />
-            {!isBabuyan && <input type="number" placeholder="Selling price per kilo (POS)" value={form.sell_price} onChange={(e) => setForm({ ...form, sell_price: e.target.value })} />}
+            <input type="number" step="0.001" placeholder={`Quantity (${unit})`} value={form.quantity} onChange={(e) => setForm({ ...form, quantity: e.target.value })} />
+            <input type="number" step="0.01" placeholder={isBabuyan ? 'Cost per unit' : 'Purchase cost per kilo'} value={form.cost_per_kg} onChange={(e) => setForm({ ...form, cost_per_kg: e.target.value })} />
+            {!isBabuyan && <input type="number" step="0.01" placeholder="Selling price per kilo (POS)" value={form.sell_price} onChange={(e) => setForm({ ...form, sell_price: e.target.value })} />}
             <label className="field-label">Low-stock level<input type="number" placeholder="Low-stock level" value={form.low_threshold} onChange={(e) => setForm({ ...form, low_threshold: e.target.value })} /></label>
             {isBabuyan && <label className="field-label">Transaction date and time<input type="datetime-local" required value={form.recorded_at} onChange={e => setForm({...form, recorded_at:e.target.value})} /></label>}
             <button className="btn-primary">Add stock</button>
@@ -122,7 +124,7 @@ export default function Inventory({ dept: forced, embedded = false }) {
                 <option value="">Choose item</option>
                 {items.map((i) => <option key={i.id} value={i.id}>{i.name}</option>)}
               </select>
-              <input type="number" placeholder="Spoiled kilos" value={spoil.quantity} onChange={(e) => setSpoil({ ...spoil, quantity: e.target.value })} />
+              <input type="number" step="0.001" placeholder="Spoiled kilos" value={spoil.quantity} onChange={(e) => setSpoil({ ...spoil, quantity: e.target.value })} />
               <button className="btn-danger">Record loss</button>
             </form>
           )}
