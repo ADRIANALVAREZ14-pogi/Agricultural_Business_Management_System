@@ -5,6 +5,14 @@
 const model = require('../models/inventoryModel');
 const logActivity = require('../utils/activityLog');
 
+// WBS 2.1.1 — alternate selling unit configuration (bundle / piece).
+async function configureUnit(conn, id, department, body) {
+  if (department === 'babuyan' || body.alternate_price == null || body.alternate_price === '') return;
+  const price = Number(body.alternate_price), weight = Number(body.alternate_weight || 0);
+  if (!Number.isFinite(price) || !Number.isFinite(weight) || price < 0 || weight < 0 || weight > 999999 || price > 99999999) throw new Error('Invalid alternate price or weight.');
+  await conn.query('UPDATE inventory_items SET alternate_price=?, alternate_weight=? WHERE id=?', [price,weight,id]);
+}
+
 // Babuyan categories: feed = sack, medicine at vitamin = bottle
 const BABUYAN_CATEGORIES = { feed: 'sack', medicine: 'bottle', vitamin: 'bottle' };
 
@@ -38,9 +46,10 @@ exports.addStock = async (req, res) => {
       itemId=found.id;
       await model.addInventoryStock(conn, [quantity,cost,price,itemId]);
     } else {
-      const [r]=await model.createInventoryItem(conn, [department,cat,name.trim(),unit,quantity,cost,Number(req.body.low_threshold)||10,price||0]);
+      const [r]=await model.createInventoryItem(conn, [department,cat,name.trim(),unit,quantity,cost,Number(req.body.low_threshold ?? 10),price||0]);
       itemId=r.insertId;
     }
+    // Stock additions do not change alternate selling unit settings.
     await model.recordIncomingStock(conn, [itemId,quantity,cost,timestamp]);
     const amount=Math.round(quantity*cost*100)/100;
     if (amount>0) {
@@ -66,6 +75,12 @@ exports.update = async (req,res) => {
     const cost=cost_per_kg == null ? Number(item.cost_per_kg) : Number(cost_per_kg);
     const price=sell_price == null || sell_price === '' ? Number(item.sell_price) : Number(sell_price);
     if (!String(name||'').trim() || ![quantity,cost,price].every(Number.isFinite) || [quantity,cost,price].some(v=>v<0)) throw new Error('Invalid item details.');
+    await configureUnit(conn,item.id,item.department,req.body);
+    if(item.department==='gulayan' && req.body.piece_price != null){
+      const pp=Number(req.body.piece_price), pw=Number(req.body.piece_weight||0);
+      if(!Number.isFinite(pp)||!Number.isFinite(pw)||pp<0||pw<0||pp>99999999||pw>999999) throw new Error('Invalid piece price or weight.');
+      await conn.query('UPDATE inventory_items SET piece_price=?, piece_weight=? WHERE id=?',[pp,pw,item.id]);
+    }
     const diff=quantity-Number(item.quantity);
     await model.updateInventoryItem(conn, [name.trim(),quantity,cost,Number(low_threshold)||0,price,item.id]);
     if (Math.abs(diff)>0.00001) await model.recordStockAdjustment(conn, [item.id,diff>0?'in':'out',Math.abs(diff),'Inventory adjustment (not purchase/sale)',cost]);

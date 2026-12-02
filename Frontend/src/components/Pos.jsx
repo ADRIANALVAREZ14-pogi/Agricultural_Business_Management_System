@@ -1,7 +1,7 @@
 // Pos.jsx - Sales (POS) ng Gulayan at Prutasan staff
 // Pumili ng product -> Cart -> Complete Sale. Bawat linya ng cart ay nase-save bilang sale
 // (POST /sales) at awtomatikong nababawasan ang inventory.
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, useRef } from 'react';
 import { useParams } from 'react-router-dom';
 import { api, peso } from '../services/api.js';
 import ProductImage from './ProductImage.jsx';
@@ -20,14 +20,24 @@ export default function Pos() {
   const [search, setSearch] = useState('');
   const [chip, setChip] = useState('All');
   const [view, setView] = useState('grid');
-  const [cart, setCart] = useState({}); // { itemId: kilos }
+  const [cart, setCart] = useState({});
+  const [selection,setSelection]=useState(null);
+  const [cash,setCash]=useState('');
+  const reference=useRef(null);
+  const altUnit=dept==='gulayan'?'bundle':'piece';
+  const altLabel=dept==='gulayan'?'tali':'piece';
+  const label=u=>u==='bundle'?'tali':u;
+  const priceFor=(i,u)=>Number(u==='kg'?i?.sell_price:u==='piece'&&dept==='gulayan'?i?.piece_price:i?.alternate_price);
+  const weightFor=(i,u)=>Number(u==='piece'&&dept==='gulayan'?i?.piece_weight:i?.alternate_weight);
+  const units=i=>['kg',altUnit,...(dept==='gulayan'?['piece']:[])].filter(u=>priceFor(i,u)>0);
+  const round=(n,p=3)=>Math.round((n+Number.EPSILON)*10**p)/10**p;
 
   const [msg, setMsg] = useState('');
   const [busy, setBusy] = useState(false);
   const [cartOpen, setCartOpen] = useState(false); // phone: bottom sheet ng cart
 
   const load = () => api.get(`/inventory/${dept}`).then(setItems).catch((e) => setMsg(e.message));
-  useEffect(() => { load(); setCart({}); setChip('All'); setCartOpen(false); }, [dept]);
+  useEffect(() => { load(); setCart({}); reference.current=null; setCash(''); setSelection(null); setChip('All'); setCartOpen(false); }, [dept]);
 
   const groups = GROUPS[dept] || {};
   const chips = ['All', ...Object.keys(groups), 'Others'];
@@ -40,8 +50,18 @@ export default function Pos() {
   const shown = items.filter((i) => i.name.toLowerCase().includes(search.toLowerCase()) && inChip(i.name));
 
   const byId = useMemo(() => Object.fromEntries(items.map((i) => [i.id, i])), [items]);
-  const lines = Object.entries(cart).map(([id, kilos]) => ({ item: byId[id], kilos })).filter((l) => l.item);
-  const total = lines.reduce((a, l) => a + l.kilos * Number(l.item.sell_price), 0);
+  const lines = Object.entries(cart).map(([key,l])=>({...l,key,item:byId[l.item_id]})).filter(l=>l.item);
+  const total = round(lines.reduce((a,l)=>a+round(l.quantity*l.price,2),0),2);
+  const selectedItem=selection && byId[selection.item_id];
+  const selectedWeight=selection ? (selection.unit==='kg'?Number(selection.quantity):round(Number(selection.quantity)*weightFor(selectedItem,selection.unit))) : 0;
+  const selectedPrice=priceFor(selectedItem,selection?.unit);
+  const openProduct=i=>setSelection({item_id:i.id,unit:units(i)[0] || 'kg',quantity:'1'});
+  const addSelected=()=>{
+    const q=Number(selection.quantity), used=lines.filter(l=>l.item_id===selectedItem.id).reduce((a,l)=>a+l.weight,0);
+    if(!Number.isFinite(q)||q<=0||q!==round(q)||!Number.isFinite(selectedWeight)||selectedWeight<=0||selectedWeight!==round(selectedWeight)||!(selectedPrice>0)||(selection.unit!=='kg'&&!Number.isInteger(q))||round(used+selectedWeight)>Number(selectedItem.quantity)){setMsg('Invalid quantity or insufficient stock. For tali/piece, ask admin to configure the conversion weight if missing.');return;}
+    const key=Date.now()+'-'+Math.random();
+    setCart(c=>({...c,[key]:{...selection,quantity:q,weight:selectedWeight,price:selectedPrice}}));reference.current=null;setSelection(null);
+  };
 
   // isasara ang sheet kapag naubos ang cart; hindi gagalaw ang likod na page habang bukas ang sheet
   useEffect(() => { if (!lines.length) setCartOpen(false); }, [lines.length]);
@@ -50,35 +70,14 @@ export default function Pos() {
     return () => { document.body.style.overflow = ''; };
   }, [cartOpen]);
 
-  const change = (item, delta) => {
-    setCart((c) => {
-      const next = Math.round(((c[item.id] || 0) + delta) * 100) / 100;
-      const copy = { ...c };
-      if (next <= 0) delete copy[item.id];
-      else if (next > Number(item.quantity)) { setMsg(`Only ${item.quantity} kg of ${item.name} left.`); }
-      else copy[item.id] = next;
-      return copy;
-    });
-  };
-
-  const complete = async () => {
-    if (!lines.length) return;
+  const complete=async()=>{
+    if(busy||!lines.length||Number(cash)<total)return;
     setBusy(true);
-    const failed = [];
-    let completedTotal = 0;
-    const completedIds = [];
-    for (const l of lines) {
-      try {
-        await api.post('/sales', { department: dept, item_id: l.item.id, kilos: l.kilos, price_per_kilo: Number(l.item.sell_price) });
-        completedTotal += l.kilos * Number(l.item.sell_price);
-        completedIds.push(l.item.id);
-      } catch (e) { failed.push(`${l.item.name}: ${e.message}`); }
-    }
-    setBusy(false);
-    setCart((current) => Object.fromEntries(Object.entries(current).filter(([id]) => !completedIds.includes(Number(id)))));
-    if (!failed.length) setCartOpen(false);
-    setMsg(failed.length ? `Saved ${peso(completedTotal)}. Failed items remain in cart: ${failed.join(' | ')}` : `Sale completed. Total ${peso(completedTotal)}`);
-    load();
+    if(!reference.current)reference.current=globalThis.crypto?.randomUUID?.() || Date.now()+'-'+Math.random();
+    try{
+      const r=await api.post('/pos-checkout',{department:dept,reference:reference.current,cash:Number(cash),lines:lines.map(l=>({item_id:l.item_id,unit:l.unit,quantity:l.quantity,expected_price:l.price}))});
+      setMsg(`Sale completed. Total ${peso(r.total)} • Change ${peso(Number(cash)-Number(r.total))}`);setCart({});setCash('');reference.current=null;setCartOpen(false);load();
+    }catch(e){setMsg(e.message);}finally{setBusy(false);}
   };
 
   return (
@@ -104,25 +103,17 @@ export default function Pos() {
 
           <div className={view === 'grid' ? 'product-grid' : 'product-list'}>
             {shown.map((i) => {
-              const out = Number(i.quantity) <= 0 || Number(i.sell_price) <= 0;
-              const inCart = cart[i.id] || 0;
+              const out = Number(i.quantity) <= 0 || !units(i).length;
+              const inCart = lines.filter(l=>l.item_id===i.id).reduce((a,l)=>a+l.weight,0);
               return (
                 <div className={`product-card ${inCart ? 'in-cart' : ''}`} key={i.id}>
                   <ProductImage name={i.name} size={view === 'grid' ? 72 : 48} />
                   <div className="product-info">
                     <strong>{i.name}</strong>
-                    <span className="product-price">{Number(i.sell_price) > 0 ? `${peso(i.sell_price)} / kg` : 'No price yet'}</span>
+                    <span className="product-price">{Number(i.sell_price) > 0 ? `${peso(i.sell_price)} / kg` : '—'}</span>{units(i).filter(u=>u!=='kg').map(u=><span key={u} className="product-price">{peso(priceFor(i,u))} / {label(u)}</span>)}
                     <small>Stock: {Number(i.quantity).toFixed(2)} kg</small>
                   </div>
-                  {inCart > 0 ? (
-                    <div className="card-qty">
-                      <button onClick={() => change(i, -1)} aria-label={`Less ${i.name}`}>−</button>
-                      <span>{inCart.toFixed(2)} kg</span>
-                      <button onClick={() => change(i, 1)} aria-label={`More ${i.name}`}>+</button>
-                    </div>
-                  ) : (
-                    <button className="btn-primary pos-add" disabled={out} onClick={() => change(i, 1)}>{out ? 'Unavailable' : '+ Add'}</button>
-                  )}
+                  <button className="btn-primary pos-add" disabled={out||busy} onClick={()=>openProduct(i)}>{out?'Unavailable':'+ Add'}</button>
                 </div>
               );
             })}
@@ -135,33 +126,23 @@ export default function Pos() {
           <div className="cart-head">
             <h3>Cart ({lines.length})</h3>
             <div className="cart-head-actions">
-              <button className="btn-ghost small-btn" onClick={() => setCart({})} disabled={!lines.length}>Clear</button>
+              <button className="btn-ghost small-btn" onClick={() => {setCart({});reference.current=null;}} disabled={!lines.length||busy}>Clear</button>
               <button className="btn-ghost small-btn cart-close" onClick={() => setCartOpen(false)}>Close</button>
             </div>
           </div>
           <div className="cart-lines">
-            {lines.map(({ item, kilos }) => (
-              <div className="cart-line" key={item.id}>
-                <span className="cart-img"><ProductImage key={item.name} name={item.name} size={44} /></span>
-                <div className="cart-name"><strong>{item.name}</strong><small>{peso(item.sell_price)} / kg</small></div>
-                <b className="cart-amt">{peso(kilos * Number(item.sell_price))}</b>
-                <div className="qty">
-                  <button onClick={() => change(item, -1)} aria-label="Less">−</button>
-                  <span>{kilos.toFixed(2)} kg</span>
-                  <button onClick={() => change(item, 1)} aria-label="More">+</button>
-                </div>
-              </div>
-            ))}
+            {lines.map(l=>(<div className="cart-line" key={l.key}><span className="cart-img"><ProductImage name={l.item.name} size={44}/></span><div className="cart-name"><strong>{l.item.name}</strong><small>{l.quantity} {label(l.unit)} × {peso(l.price)} · {l.weight.toFixed(3)} kg</small></div><b className="cart-amt">{peso(round(l.quantity*l.price,2))}</b><button disabled={busy} className="btn-ghost" onClick={()=>{setCart(c=>Object.fromEntries(Object.entries(c).filter(([k])=>k!==l.key)));reference.current=null;}}>Remove</button></div>))}
             {!lines.length && <div className="empty-state">Cart is empty.</div>}
           </div>
           <div className="cart-foot">
             <div className="cart-total"><span>Total</span><strong>{peso(total)}</strong></div>
-            <div className="pay-label">Payment: Cash only</div>
-            <button className="btn-primary complete-btn" disabled={!lines.length || busy} onClick={complete}>{busy ? 'Saving...' : 'Complete Sale'}</button>
+            <div className="pay-label">Payment: Cash only</div><label>Cash received<input type="number" min="0" step="0.01" disabled={busy} value={cash} onChange={e=>setCash(e.target.value)}/></label><div>Change: {peso(Math.max(0,Number(cash)-total))}</div>
+            <button className="btn-primary complete-btn" disabled={!lines.length || busy || Number(cash)<total} onClick={complete}>{busy ? 'Saving...' : 'Complete Sale'}</button>
           </div>
         </aside>
       </div>
 
+      {selection && selectedItem && <div className="pos-unit-overlay"><section className="card pos-unit-dialog" role="dialog" aria-modal="true"><h3>{selectedItem.name}</h3><small>Available: {selectedItem.quantity} kg</small><label>Selling unit<select value={selection.unit} onChange={e=>setSelection({...selection,unit:e.target.value,quantity:'1'})}>{units(selectedItem).map(u=><option key={u} value={u}>Per {u==='kg'?'kilo':label(u)}</option>)}</select></label>{selection.unit==='kg'&&<div className="chip-row">{[['¼ kg','0.25'],['½ kg','0.5'],['¾ kg','0.75'],['1 kg','1']].map(([label,q])=><button className="pos-chip" key={q} onClick={()=>setSelection({...selection,quantity:q})}>{label}</button>)}</div>}<label>Quantity ({label(selection.unit)})<input type="number" min={selection.unit==='kg'?'0.001':'1'} step={selection.unit==='kg'?'0.001':'1'} value={selection.quantity} onChange={e=>setSelection({...selection,quantity:e.target.value})}/></label><p>{selection.unit==='kg'?'Stock deduction':'Estimated stock deduction'}: {selectedWeight.toFixed(3)} kg</p><strong>Total: {peso(round(Number(selection.quantity)*selectedPrice,2))}</strong><div className="row"><button className="btn-primary" onClick={addSelected}>Add to Cart</button><button className="btn-ghost" onClick={()=>setSelection(null)}>Cancel</button></div></section></div>}
       {/* Phone lang: floating cart bar (laging abot ng hinlalaki) at scrim ng bottom sheet */}
       {cartOpen && <div className="cart-scrim" onClick={() => setCartOpen(false)} />}
       {lines.length > 0 && !cartOpen && (
